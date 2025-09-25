@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Real-time Sensor Data Dashboard</title>
+  <style>
+    body { 
+      font-family: Arial, sans-serif; 
+      background-color: #34495e; 
+      color: white; 
+      text-align: center; 
+      min-height: 100vh; 
+      margin: 0; 
+      padding: 20px; 
+    }
+    h1, p { text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.7); }
+    .datetime-display { 
+      font-size: 20px; 
+      margin: 20px; 
+      padding: 15px; 
+      background: rgba(0, 0, 0, 0.7); 
+      border-radius: 10px; 
+      color: #3498db; 
+      font-weight: bold; 
+    }
+    .data { 
+      font-size: 24px; 
+      margin: 20px; 
+      padding: 10px; 
+      background: rgba(0, 0, 0, 0.6); 
+      border-radius: 10px; 
+    }
+    .sensor-info { 
+      display: flex; 
+      justify-content: center; 
+      margin: 20px 0; 
+      flex-wrap: wrap; 
+    }
+    .sensor-info div { 
+      margin: 10px; 
+      padding: 20px; 
+      background: rgba(52, 152, 219, 0.7); 
+      border-radius: 10px; 
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3); 
+      width: 300px; 
+      font-size: 18px; 
+    }
+    #warning { 
+      background-color: #e74c3c; 
+      color: white; 
+      padding: 10px; 
+      margin: 20px; 
+      border-radius: 10px; 
+      display: none; 
+    }
+    .warning-value { 
+      font-size: 18px; 
+      color: yellow; 
+    }
+    .download-section { 
+      margin: 30px 0; 
+      padding: 20px; 
+      background: rgba(0, 0, 0, 0.6); 
+      border-radius: 10px; 
+      display: inline-block; 
+    }
+    .download-btn { 
+      background-color: #27ae60; 
+      color: white; 
+      padding: 15px 30px; 
+      border: none; 
+      border-radius: 10px; 
+      font-size: 18px; 
+      cursor: pointer; 
+      margin: 10px; 
+      transition: background-color 0.3s; 
+    }
+    .download-btn:hover { 
+      background-color: #2ecc71; 
+    }
+    .logging-control { 
+      margin: 20px 0; 
+      padding: 20px; 
+      background: rgba(0, 0, 0, 0.6); 
+      border-radius: 10px; 
+      display: inline-block; 
+    }
+    .start-btn { 
+      background-color: #3498db; 
+    } 
+    .start-btn:hover { 
+      background-color: #2980b9; 
+    }
+    .stop-btn { 
+      background-color: #e74c3c; 
+    } 
+    .stop-btn:hover { 
+      background-color: #c0392b; 
+    }
+    .logging-status { 
+      margin: 10px 0; 
+      padding: 10px; 
+      border-radius: 5px; 
+      font-weight: bold; 
+    }
+    .logging-active { 
+      background-color: #27ae60; 
+      color: white; 
+    }
+    .logging-inactive { 
+      background-color: #95a5a6; 
+      color: white; 
+    }
+    .clear-btn { 
+      background-color: #f39c12; 
+    } 
+    .clear-btn:hover { 
+      background-color: #e67e22; 
+    }
+    .status-message {
+      padding: 10px;
+      margin: 10px;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.5);
+    }
+  </style>
+  
+  <!-- Firebase SDK (Compat v10 - Simple and Global) -->
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+</head>
+<body>
+  <h1>Real-time Monitoring Dashboard</h1>
+  <div id="datetime" class="datetime-display">Loading date and time...</div>
+  
+  <div id="statusMessage" class="status-message" style="display: none;"></div>
+  
+  <div class="logging-control">
+    <h3>Data Logging Control</h3>
+    <div id="loggingStatus" class="logging-status logging-inactive">Logging: STOPPED</div>
+    <button id="startLogging" class="download-btn start-btn">Start Logging</button>
+    <button id="stopLogging" class="download-btn stop-btn" disabled>Stop Logging</button>
+    <button id="clearLogs" class="download-btn clear-btn">Clear Local Logs</button>
+    <div id="logCount" style="margin-top: 10px;">Logged entries: 0</div>
+    <div id="logDuration" style="margin-top: 5px; font-size: 14px;">Logging duration: 00:00:00</div>
+  </div>
+
+  <h2>Before Filtration</h2>
+  <div class="sensor-info">
+    <div><h2>TDS</h2><p id="tdsData" class="data">TDS: Loading...</p><p id="tdsWarning" class="warning-value" style="display: none;"></p></div>
+    <div><h2>EC</h2><p id="ecData" class="data">EC: Loading...</p><p id="ecWarning" class="warning-value" style="display: none;"></p></div>
+    <div><h2>Turbidity</h2><p id="turbidityData" class="data">Turbidity: Loading...</p><p id="turbidityWarning" class="warning-value" style="display: none;"></p></div>
+    <div><h2>Water Level</h2><p id="waterLevelData" class="data">Water Level: Loading...</p></div>
+  </div>
+
+  <h2>After 1st Phase Filtration</h2>
+  <div class="sensor-info">
+    <div><h2>TDS</h2><p id="tdsDataPhase2" class="data">TDS: Loading...</p><p id="tdsWarningPhase2" class="warning-value" style="display: none;"></p></div>
+    <div><h2>EC</h2><p id="ecDataPhase2" class="data">EC: Loading...</p><p id="ecWarningPhase2" class="warning-value" style="display: none;"></p></div>
+    <div><h2>Turbidity</h2><p id="turbidityDataPhase2" class="data">Turbidity: Loading...</p><p id="turbidityWarningPhase2" class="warning-value" style="display: none;"></p></div>
+  </div>
+
+  <h2>After 2nd Phase Filtration</h2>
+  <div class="sensor-info">
+    <div><h2>TDS</h2><p id="tdsDataPhase3" class="data">TDS: Loading...</p><p id="tdsWarningPhase3" class="warning-value" style="display: none;"></p></div>
+    <div><h2>EC</h2><p id="ecDataPhase3" class="data">EC: Loading...</p><p id="ecWarningPhase3" class="warning-value" style="display: none;"></p></div>
+    <div><h2>Turbidity</h2><p id="turbidityDataPhase3" class="data">Turbidity: Loading...</p><p id="turbidityWarningPhase3" class="warning-value" style="display: none;"></p></div>
+  </div>
+
+  <div class="download-section">
+    <h3>Download Data</h3>
+    <button id="downloadAllCSV" class="download-btn">Download Current Data (CSV)</button>
+    <button id="downloadLoggedCSV" class="download-btn">Download Logged Data (CSV)</button>
+    <button id="downloadLoggedJSON" class="download-btn">Download Logged Data (JSON)</button>
+  </div>
+
+  <div id="warning" style="display: none;">WARNING: Unacceptable values detected!</div>
+
+  <script>
+    // Your Firebase config (Completed with your project details)
+    const firebaseConfig = {
+      apiKey: "AIzaSyBCNqpkeGHPLnj0tuGIG1qQc7v41inU9HY",
+      authDomain: "watermonitorinapp.firebaseapp.com",
+      databaseURL: "https://watermonitorinapp-default-rtdb.firebaseio.com/",
+      projectId: "watermonitorinapp",
+      storageBucket: "watermonitorinapp.appspot.com",
+      messagingSenderId: "950696494080",
+      appId: "1:950696494080:web:6b24c541bca4c8618584e5"
+    };
+
+    // Initialize Firebase
+    try {
+      firebase.initializeApp(firebaseConfig);
+      console.log('Firebase initialized successfully');
+    } catch (error) {
+      console.error('Firebase initialization error:', error);
+      document.getElementById('statusMessage').innerText = 'Firebase init failed: ' + error.message;
+      document.getElementById('statusMessage').style.display = 'block';
+    }
+
+    const database = firebase.database();
+    const sensorsRef = database.ref('/sensors/current');
+    const logsRef = database.ref('/logs');
+    const warningsRef = database.ref('/warnings/current');
+    const loggingRef = database.ref('/config/logging');
+
+    let currentData = null;
+    let isLoggingActive = false;
+    let logEntries = 0;
+    let loggedData = [];
+    let loggingStartTime = null;
+    let loggingInterval = null;
+
+    // Real-time listener for sensor data
+    sensorsRef.on('value', (snapshot) => {
+      const data = snapshot.val();
+      if (data) {
+        currentData = data;
+        updateDisplay(data);
+        if (isLoggingActive) {
+          logData(data);
+        }
+        showStatus('Data updated from ESP32');
+      } else {
+        showStatus('No data available - check ESP32 connection');
+      }
+    });
+
+    // Listener for warnings
+    warningsRef.on('value', (snapshot) => {
+      const warning = snapshot.val();
+      const warningDiv = document.getElementById('warning');
+      if (warning && warning !== '') {
+        warningDiv.textContent = 'WARNING: ' + warning;
+        warningDiv.style.display = 'block';
+      } else {
+        warningDiv.style.display = 'none';
+      }
+    });
+
+    // Listener for logging status from ESP32
+    loggingRef.on('value', (snapshot) => {
+      const status = snapshot.val();
+      if (status === 'active' && !isLoggingActive) {
+        startLocalLogging();
+      } else if (status === 'inactive' && isLoggingActive) {
+        stopLocalLogging();
+      }
+    });
+
+    function updateDisplay(data) {
+      document.getElementById('tdsData').innerText = 'TDS: ' + data.tds[0];
+      document.getElementById('ecData').innerText = 'EC: ' + data.ec[0];
+      document.getElementById('turbidityData').innerText = 'Turbidity: ' + data.turb[0];
+      document.getElementById('waterLevelData').innerText = 'Water Level: ' + data.waterLevel + ' cm';
+      
+      document.getElementById('tdsDataPhase2').innerText = 'TDS: ' + data.tds[1];
+      document.getElementById('ecDataPhase2').innerText = 'EC: ' + data.ec[1];
+      document.getElementById('turbidityDataPhase2').innerText = 'Turbidity: ' + data.turb[1];
+      
+      document.getElementById('tdsDataPhase3').innerText = 'TDS: ' + data.tds[2];
+      document.getElementById('ecDataPhase3').innerText = 'EC: ' + data.ec[2];
+      document.getElementById('turbidityDataPhase3').innerText = 'Turbidity: ' + data.turb[2];
+      
+      handleWarnings(data);
+    }
+
+    function handleWarnings(data) {
+      let hasWarning = false;
+      for (let i = 0; i < 3; i++) {
+        let phase = i === 0 ? '' : (i === 1 ? 'Phase2' : 'Phase3');
+        let tdsWarn = document.getElementById('tdsWarning' + phase);
+        let ecWarn = document.getElementById('ecWarning' + phase);
+        let turbWarn = document.getElementById('turbidityWarning' + phase);
+        let tdsData = document.getElementById('tdsData' + phase);
+        let ecData = document.getElementById('ecData' + phase);
+        let turbData = document.getElementById('turbidityData' + phase);
+
+        // TDS warnings
+        if (data.tds[i] > 500) {
+          tdsWarn.innerText = 'TDS is too high!';
+          tdsWarn.style.display = 'block';
+          tdsData.style.color = 'red';
+          hasWarning = true;
+        } else {
+          tdsWarn.style.display = 'none';
+          tdsData.style.color = 'white';
+        }
+
+        // EC warnings
+        if (data.ec[i] > 500) {
+          ecWarn.innerText = 'EC is too high!';
+          ecWarn.style.display = 'block';
+          ecData.style.color = 'red';
+          hasWarning = true;
+        } else {
+          ecWarn.style.display = 'none';
+          ecData.style.color = 'white';
+        }
+
+        // Turbidity warnings
+        if (data.turb[i] > 10) {
+          turbWarn.innerText = 'Turbidity is too high!';
+          turbWarn.style.display = 'block';
+          turbData.style.color = 'red';
+          hasWarning = true;
+        } else {
+          turbWarn.style.display = 'none';
+          turbData.style.color = 'white';
+        }
+      }
+      document.getElementById('warning').style.display = hasWarning ? 'block' : 'none';
+    }
+
+    function logData(data) {
+      const logEntry = {
+        timestamp: new Date().toISOString(),
+        datetime: new Date().toLocaleString(),
+        tds: [...data.tds],
+        ec: [...data.ec],
+        turb: [...data.turb],
+        waterLevel: data.waterLevel
+      };
+      loggedData.push(logEntry);
+      logEntries++;
+      document.getElementById('logCount').innerText = 'Logged entries: ' + logEntries;
+    }
+
+    function startLocalLogging() {
+      if (!isLoggingActive) {
+        isLoggingActive = true;
+        loggingStartTime = new Date();
+        logEntries = 0;
+        loggedData = [];
+        document.getElementById('loggingStatus').classList.remove('logging-inactive');
+        document.getElementById('loggingStatus').classList.add('logging-active');
+        document.getElementById('loggingStatus').innerText = 'Logging: ACTIVE';
+        document.getElementById('startLogging').disabled = true;
+        document.getElementById('stopLogging').disabled = false;
+        loggingInterval = setInterval(updateLoggingDuration, 1000);
+        showStatus('Local logging started');
+      }
+    }
+
+    function stopLocalLogging() {
+      if (isLoggingActive) {
+        isLoggingActive = false;
+        document.getElementById('loggingStatus').classList.remove('logging-active');
+        document.getElementById('loggingStatus').classList.add('logging-inactive');
+        document.getElementById('loggingStatus').innerText = 'Logging: STOPPED';
+        document.getElementById('startLogging').disabled = false;
+        document.getElementById('stopLogging').disabled = true;
+        if (loggingInterval) {
+          clearInterval(loggingInterval);
+          loggingInterval = null;
+        }
+        showStatus('Local logging stopped');
+      }
+    }
+
+    function updateDateTime() {
+      const now = new Date();
+      const dateTimeString = now.toLocaleString();
+      document.getElementById('datetime').innerText = dateTimeString;
+    }
+
+    function updateLoggingDuration() {
+      if (isLoggingActive && loggingStartTime) {
+        const now = new Date();
+        const duration = Math.floor((now - loggingStartTime) / 1000);
+        const hours = Math.floor(duration / 3600).toString().padStart(2, '0');
+        const minutes = Math.floor((duration % 3600) / 60).toString().padStart(2, '0');
+        const seconds = (duration % 60).toString().padStart(2, '0');
+        document.getElementById('logDuration').innerText = 'Logging duration: ' + hours + ':' + minutes + ':' + seconds;
+      }
+    }
+
+    function showStatus(message) {
+      const statusDiv = document.getElementById('statusMessage');
+      statusDiv.innerText = message;
+      statusDiv.style.display = 'block';
+      setTimeout(() => {
+        statusDiv.style.display = 'none';
+      }, 3000);
+    }
+
+    function downloadCSV(csvContent, filename) {
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      link.setAttribute('href', url);
+      link.setAttribute('download', filename);
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    function downloadJSON(jsonContent, filename) {
+      const blob = new Blob([jsonContent], { type: 'application/json;charset=utf-8;' });
+      const link = document.createElement('a');
+      const url = URL.createObjectURL(blob);
+      link.setAttribute('href', url);
+      link.setAttribute('download', filename);
+      link.style.visibility = 'hidden';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    // Event Listeners for Logging Controls
+    document.getElementById('startLogging').addEventListener('click', function() {
+      startLocalLogging();
+      // Optionally notify ESP32 via Firebase
+      loggingRef.set('start');
+    });
+
+    document.getElementById('stopLogging').addEventListener('click', function() {
+      stopLocalLogging();
+      // Optionally notify ESP32 via Firebase
+      loggingRef.set('stop');
+    });
+
+    document.getElementById('clearLogs').addEventListener('click', function() {
+      if (confirm('Are you sure you want to clear all local logged data?')) {
+        loggedData = [];
+        logEntries = 0;
+        document.getElementById('logCount').innerText = 'Logged entries: 0';
+        document.getElementById('logDuration').innerText = 'Logging duration: 00:00:00';
+        showStatus('Local logs cleared');
+      }
+    });
+
+    // Download Event Listeners
+    document.getElementById('downloadAllCSV').addEventListener('click', function() {
+      if (!currentData) {
+        alert('No current data available to download');
+        return;
+      }
+      const timestamp = new Date().toISOString();
+      const csvContent = 'Timestamp,Phase,TDS (ppm),EC (µS/cm),Turbidity (NTU),Water Level (cm)\n' +
+        timestamp + ',Before Filtration,' + currentData.tds[0] + ',' + currentData.ec[0] + ',' + currentData.turb[0] + ',' + currentData.waterLevel + '\n' +
+        timestamp + ',After 1st Phase,' + currentData.tds[1] + ',' + currentData.ec[1] + ',' + currentData.turb[1] + ',\n' +
+        timestamp + ',After 2nd Phase,' + currentData.tds[2] + ',' + currentData.ec[2] + ',' + currentData.turb[2] + ',';
+      downloadCSV(csvContent, 'current_sensor_data.csv');
+      showStatus('Current data downloaded as CSV');
+    });
+
+    document.getElementById('downloadLoggedCSV').addEventListener('click', function() {
+      // Download from Firebase logs
+      logsRef.once('value').then((snapshot) => {
+        const firebaseLogs = snapshot.val();
+        if (!firebaseLogs) {
+          alert('No logged data available in Firebase');
+          return;
+        }
+        
+        let csvContent = 'Timestamp,DateTime,TDS_Phase1,TDS_Phase2,TDS_Phase3,EC_Phase1,EC_Phase2,EC_Phase3,Turbidity_Phase1,Turbidity_Phase2,Turbidity_Phase3,Water_Level\n';
+        
+        Object.keys(firebaseLogs).forEach(key => {
+          const entry = firebaseLogs[key];
+          const datetime = new Date(parseInt(key)).toLocaleString(); // Convert timestamp key to readable date
+          csvContent += entry.timestamp + ',' + datetime + ',' + 
+            entry.tds[0] + ',' + entry.tds[1] + ',' + entry.tds[2] + ',' +
+            entry.ec[0] + ',' + entry.ec[1] + ',' + entry.ec[2] + ',' +
+            entry.turb[0] + ',' + entry.turb[1] + ',' + entry.turb[2] + ',' +
+            entry.waterLevel + '\n';
+        });
+        
+        downloadCSV(csvContent, 'firebase_logged_data.csv');
+        showStatus('Firebase logs downloaded as CSV');
+      }).catch((error) => {
+        console.error('Error downloading logs:', error);
+        alert('Error downloading logs from Firebase');
+      });
+    });
+
+    document.getElementById('downloadLoggedJSON').addEventListener('click', function() {
+      // Download from Firebase logs
+      logsRef.once('value').then((snapshot) => {
+        const firebaseLogs = snapshot.val();
+        if (!firebaseLogs) {
+          alert('No logged data available in Firebase');
+          return;
+        }
+        
+        const jsonData = {
+          downloadTime: new Date().toISOString(),
+          totalEntries: Object.keys(firebaseLogs).length,
+          logs: firebaseLogs
+        };
+        
+        const jsonString = JSON.stringify(jsonData, null, 2);
+        downloadJSON(jsonString, 'firebase_logged_data.json');
+        showStatus('Firebase logs downloaded as JSON');
+      }).catch((error) => {
+        console.error('Error downloading logs:', error);
+        alert('Error downloading logs from Firebase');
+      });
+    });
+
+    // Initialize on page load
+    window.onload = function() {
+      updateDateTime();
+      setInterval(updateDateTime, 1000);
+      showStatus('Dashboard initialized - waiting for ESP32 data...');
+      
+      // Check if Firebase is connected
+      const connectedRef = database.ref('.info/connected');
+      connectedRef.on('value', (snapshot) => {
+        if (snapshot.val() === true) {
+          showStatus('Connected to Firebase');
+        } else {
+          showStatus('Disconnected from Firebase');
+        }
+      });
+    };
+
+    // Error handling for Firebase
+    database.ref().on('error', (error) => {
+      console.error('Firebase error:', error);
+      showStatus('Firebase connection error - check console');
+    });
+
+  </script>
+</body>
+</html>
